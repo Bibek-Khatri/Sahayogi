@@ -1,0 +1,34 @@
+'use strict';
+const router = require('express').Router();
+const verification = require('../controllers/verificationController');
+const admin = require('../controllers/adminController');
+const vv = require('../validators/verification');
+const v = require('../validators/complaint');
+const { idParam } = require('../validators/common');
+const { paginationQuery } = require('../validators/common');
+const validate = require('../middleware/validate');
+const { authenticate } = require('../middleware/authMiddleware');
+const { requireRole } = require('../middleware/roleMiddleware');
+
+router.use(authenticate, requireRole('admin'));
+router.get('/dashboard', admin.dashboard);
+router.get('/users', validate({ query: v.adminUsers }), admin.users);
+router.get('/users/:id', validate({ params: idParam }), admin.user);
+router.patch('/users/:id/suspend', validate({ params: idParam, body: v.suspend }), admin.suspend);
+router.patch('/users/:id/reactivate', validate({ params: idParam }), admin.reactivate);
+router.get('/verifications', validate({ query: vv.adminList }), verification.adminList);
+router.get('/verifications/:id', validate({ params: idParam }), verification.adminGet);
+router.post('/verifications/:id/approve', validate({ params: idParam }), verification.approve);
+router.post('/verifications/:id/reject', validate({ params: idParam, body: vv.reject }), verification.reject);
+router.get('/complaints', validate({ query: v.adminComplaints }), admin.complaints);
+router.patch('/complaints/:id', validate({ params: idParam, body: v.adminComplaintUpdate }), admin.updateComplaint);
+router.get('/tasks', validate({ query: v.adminTasks }), admin.tasks);
+router.get('/proposals', validate({ query: v.adminProposals }), admin.proposals);
+router.get('/bookings', validate({ query: v.adminBookings }), admin.bookings);
+router.get('/payments', validate({ query: v.adminPayments }), admin.payments);
+router.get('/settings', admin.getSettings);
+router.patch('/settings', validate({ body: v.settings }), admin.updateSettings);
+router.get('/reviews/private', validate({ query: paginationQuery }), admin.privateReviews);
+router.get('/activity', validate({ query: paginationQuery }), admin.activity);
+
+module.exports = router;
