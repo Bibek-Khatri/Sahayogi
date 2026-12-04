@@ -36,11 +36,15 @@ async function register(data) {
   if (data.role === 'helper' && ageFrom(data.dateOfBirth) < LIMITS.MIN_HELPER_AGE) {
     throw ApiError.badRequest('UNDERAGE_HELPER', `Helpers must be at least ${LIMITS.MIN_HELPER_AGE} years old`);
   }
+  if (env.EMAIL_PROVIDER !== 'none' && !data.email) throw ApiError.badRequest('EMAIL_REQUIRED', 'An email address is required');
   const existing = await User.findOne({ phone: data.phone });
   if (existing && existing.status !== 'pending_otp') throw ApiError.conflict('PHONE_TAKEN', 'This phone number is already registered');
+  if (data.email && await User.exists({ email: data.email.toLowerCase(), phone: { $ne: data.phone }, status: { $nin: ['pending_otp', 'deleted'] } })) {
+    throw ApiError.conflict('EMAIL_TAKEN', 'This email address is already registered');
+  }
   const fields = {
     role: data.role, name: data.name, phone: data.phone, passwordHash: await hash(data.password),
-    dateOfBirth: data.dateOfBirth, email: data.email, area: data.area, status: 'pending_otp',
+    dateOfBirth: data.dateOfBirth, email: data.email ? data.email.toLowerCase() : undefined, area: data.area, status: 'pending_otp',
   };
   const user = existing
     ? await User.findByIdAndUpdate(existing._id, fields, { new: true })
@@ -50,7 +54,7 @@ async function register(data) {
   } else if (existing && existing.role === 'helper') {
     await HelperProfile.deleteOne({ user: user._id });
   }
-  const otp = await otpService.issue(data.phone, 'register');
+  const otp = await otpService.issue(data.phone, 'register', user.email);
   return { userId: String(user._id), phone: user.phone, otpSent: true, ...otp };
 }
 
@@ -65,9 +69,9 @@ async function verifyRegistration({ phone, code }) {
 }
 
 async function resendOtp({ phone }) {
-  const user = await User.findOne({ phone }).select('status').lean();
+  const user = await User.findOne({ phone }).select('status email').lean();
   if (!user || user.status !== 'pending_otp') return { otpSent: true }; // no account enumeration
-  return { otpSent: true, ...(await otpService.issue(phone, 'register')) };
+  return { otpSent: true, ...(await otpService.issue(phone, 'register', user.email)) };
 }
 
 function assertLoginAllowed(user) {
@@ -102,9 +106,9 @@ async function login({ phone, password }) {
 }
 
 async function requestLoginOtp({ phone }) {
-  const user = await User.findOne({ phone }).select('status').lean();
+  const user = await User.findOne({ phone }).select('status email').lean();
   if (!user || user.status !== 'active') return { otpSent: true }; // no account enumeration
-  return { otpSent: true, ...(await otpService.issue(phone, 'login')) };
+  return { otpSent: true, ...(await otpService.issue(phone, 'login', user.email)) };
 }
 
 async function verifyLoginOtp({ phone, code }) {
@@ -146,9 +150,9 @@ async function logout(refreshToken) {
 }
 
 async function forgotPassword({ phone }) {
-  const user = await User.findOne({ phone }).select('status').lean();
+  const user = await User.findOne({ phone }).select('status email').lean();
   if (!user || user.status !== 'active') return { otpSent: true };
-  return { otpSent: true, ...(await otpService.issue(phone, 'reset')) };
+  return { otpSent: true, ...(await otpService.issue(phone, 'reset', user.email)) };
 }
 
 async function resetPassword({ phone, code, newPassword }) {

@@ -26,7 +26,15 @@ const schema = z.object({
   ADMIN_PHONE: z.string().default('+9779800000000'),
   ADMIN_PASSWORD: z.string().min(8).default('Admin@12345'),
   BCRYPT_COST: z.coerce.number().int().min(4).max(15).default(12),
+  EMAIL_PROVIDER: z.enum(['none', 'brevo', 'resend']).default('none'),
+  EMAIL_API_KEY: z.string().default(''),
+  EMAIL_FROM: z.string().default(''),
+  EMAIL_FROM_NAME: z.string().default('Sahayogi'),
   TRUST_PROXY: z.coerce.number().int().min(0).default(0),
+}).superRefine((v, ctx) => {
+  if (v.EMAIL_PROVIDER !== 'none' && (!v.EMAIL_API_KEY || !v.EMAIL_FROM)) {
+    ctx.addIssue({ code: 'custom', path: ['EMAIL_API_KEY'], message: 'EMAIL_API_KEY and EMAIL_FROM are required when EMAIL_PROVIDER is brevo or resend' });
+  }
 });
 
 function loadEnvInternal(source = process.env) {

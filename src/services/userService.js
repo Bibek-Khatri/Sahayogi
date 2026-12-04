@@ -19,6 +19,12 @@ async function getMe(userId) {
 
 /** Only harmless fields can be changed here; role, status, phone, DOB are never client-editable. */
 async function updateMe(userId, patch) {
+  if (patch.email) {
+    patch = { ...patch, email: patch.email.toLowerCase() };
+    if (await User.exists({ email: patch.email, _id: { $ne: userId }, status: { $nin: ['pending_otp', 'deleted'] } })) {
+      throw ApiError.conflict('EMAIL_TAKEN', 'This email address is already registered');
+    }
+  }
   const u = await User.findByIdAndUpdate(userId, { $set: patch }, { new: true, runValidators: true }).lean();
   return serializers.user(u, serializers.selfCtx(userId));
 }
