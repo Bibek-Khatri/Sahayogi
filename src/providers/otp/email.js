@@ -1,16 +1,22 @@
 'use strict';
 const env = require('../../config/environment');
 const ApiError = require('../../utils/ApiError');
+const logger = require('../../utils/logger');
 
 /** Sends OTP mail through an HTTPS API (SMTP ports are blocked on free hosts such as Render). */
 async function post(url, headers, body) {
   let res;
   try {
     res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...headers }, body: JSON.stringify(body), signal: AbortSignal.timeout(10000) });
-  } catch {
+  } catch (err) {
+    logger.error(`Email provider unreachable: ${err.message}`);
     throw new ApiError(502, 'EMAIL_FAILED', 'Could not send the email, please try again');
   }
-  if (!res.ok) throw new ApiError(502, 'EMAIL_FAILED', 'Could not send the email, please try again');
+  if (!res.ok) {
+    const detail = await res.text().catch(() => '');
+    logger.error(`Email provider rejected the request: HTTP ${res.status} ${detail.slice(0, 300)}`);
+    throw new ApiError(502, 'EMAIL_FAILED', 'Could not send the email, please try again');
+  }
 }
 
 module.exports = {
