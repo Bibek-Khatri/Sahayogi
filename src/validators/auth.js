@@ -17,9 +17,16 @@ const register = z.discriminatedUnion('role', [
 
 const verifyOtp = z.object({ phone, code: otpCode });
 const phoneOnly = z.object({ phone });
-const login = z.object({ phone, password: z.string().min(1).max(72) });
+// Login accepts a phone number OR an email address (exactly one is enough).
+const email = z.string().trim().toLowerCase().email().max(120);
+const identity = { phone: phone.optional(), email: email.optional() };
+const hasIdentity = (d) => !!d.phone || !!d.email;
+const identityMsg = { message: 'Enter a phone number or an email address', path: ['phone'] };
+const login = z.object({ ...identity, password: z.string().min(1).max(72) }).refine(hasIdentity, identityMsg);
+const loginOtpRequest = z.object(identity).refine(hasIdentity, identityMsg);
+const loginOtpVerify = z.object({ ...identity, code: otpCode }).refine(hasIdentity, identityMsg);
 const refresh = z.object({ refreshToken: z.string().min(10) });
 const resetPassword = z.object({ phone, code: otpCode, newPassword: password });
 const changePassword = z.object({ currentPassword: z.string().min(1).max(72), newPassword: password });
 
-module.exports = { register, verifyOtp, phoneOnly, login, refresh, resetPassword, changePassword };
+module.exports = { register, verifyOtp, phoneOnly, login, loginOtpRequest, loginOtpVerify, refresh, resetPassword, changePassword };

@@ -74,6 +74,13 @@ async function resendOtp({ phone }) {
   return { otpSent: true, ...(await otpService.issue(phone, 'register', user.email)) };
 }
 
+/** Finds a user by phone, or by e-mail (only accounts that can actually sign in). */
+async function findByIdentity({ phone, email }) {
+  if (phone) return User.findOne({ phone });
+  if (email) return User.findOne({ email: email.toLowerCase(), status: { $in: ['active', 'suspended'] } });
+  return null;
+}
+
 function assertLoginAllowed(user) {
   if (user.status === 'suspended') throw ApiError.forbidden('ACCOUNT_SUSPENDED', 'This account has been suspended');
   if (user.status === 'pending_otp') throw ApiError.forbidden('PHONE_NOT_VERIFIED', 'Verify your phone number with the OTP first');
@@ -85,8 +92,8 @@ function assertLoginAllowed(user) {
 }
 
 /** FR-ACC-03 + NFR-SEC-02: 5 failures lock the account for 15 minutes. */
-async function login({ phone, password }) {
-  const user = await User.findOne({ phone });
+async function login({ phone, email, password }) {
+  const user = await findByIdentity({ phone, email });
   if (!user) throw ApiError.unauthorized('INVALID_CREDENTIALS', 'Invalid phone number or password');
   assertLoginAllowed(user);
   if (!(await bcrypt.compare(password, user.passwordHash))) {
@@ -105,17 +112,18 @@ async function login({ phone, password }) {
   return session(user);
 }
 
-async function requestLoginOtp({ phone }) {
-  const user = await User.findOne({ phone }).select('status email').lean();
+async function requestLoginOtp({ phone, email }) {
+  const user = await findByIdentity({ phone, email });
   if (!user || user.status !== 'active') return { otpSent: true }; // no account enumeration
-  return { otpSent: true, ...(await otpService.issue(phone, 'login', user.email)) };
+  // OTP records are always keyed by the account's phone, whichever identifier the user typed.
+  return { otpSent: true, ...(await otpService.issue(user.phone, 'login', user.email)) };
 }
 
-async function verifyLoginOtp({ phone, code }) {
-  const user = await User.findOne({ phone });
+async function verifyLoginOtp({ phone, email, code }) {
+  const user = await findByIdentity({ phone, email });
   if (!user) throw ApiError.badRequest('OTP_EXPIRED', 'The code has expired or was never requested');
   assertLoginAllowed(user);
-  await otpService.verify(phone, 'login', code);
+  await otpService.verify(user.phone, 'login', code);
   user.lastLoginAt = new Date();
   await user.save();
   return session(user);
